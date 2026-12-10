@@ -223,3 +223,40 @@ Abre `https://127.0.0.1:8443` e inicia sesión. Esta configuración de Node es p
 Configura un certificado válido y la redirección HTTP → HTTPS en el servidor web o proxy público. Publica únicamente la carpeta `public`. Configura `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://tu-dominio` y `SESSION_SECURE_COOKIE=true`. Cuando TLS termina en un proxy, agrega exclusivamente sus IP o rangos en `FERIA_PROXIES_HTTPS`. El proxy debe sobrescribir `X-Forwarded-Proto` y la aplicación debe aceptar tráfico directo únicamente desde infraestructura autorizada. PHP rechaza las peticiones sin HTTPS en producción.
 
 TLS cifra el tráfico en tránsito. El navegador descifra las respuestas para presentar la interfaz. Por eso Preview y Response pueden mostrar los datos autorizados que recibe el usuario. Los datos de contacto siguen cifrados en almacenamiento. La compilación ofusca los módulos de las pantallas Vue y deja desactivados los mapas de código fuente. La autorización y las validaciones se ejecutan en Laravel.
+
+## Desplegar en Render con Turso
+
+### 1. Preparar FeriaUTH en Turso
+
+Comprueba si ya existe el esquema. Una base sin filas en `users` puede tener todas las tablas instaladas.
+
+```bash
+turso db shell <nombre-de-la-base> "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"
+```
+
+Si la base no tiene tablas, importa una sola vez `database/turso-inicial.sql`. Si ya tiene tablas, verifica que `asignaciones` incluya `motivo_nota_baja`. Si falta esa columna, aplica la migración pendiente o el cambio SQL equivalente antes de desplegar. Conserva la URL `libsql://...` y genera un token con permiso de escritura para esta base.
+
+### 2. Crear el servicio
+
+Crea un **Web Service** en Render, selecciona el repositorio y elige **Docker**. Usa `./Dockerfile`, el contexto de la raíz del proyecto y el comando de inicio incluido en la imagen. La imagen escucha en `PORT` y publica únicamente `public/`. Puedes dejar la comprobación de salud TCP predeterminada. El arranque comprueba la conexión y el esquema de Turso antes de iniciar Apache.
+
+Configura estas variables en **Environment** de Render:
+
+| Variable | Valor |
+| --- | --- |
+| `DB_CONNECTION` | `libsql` |
+| `DB_SYNC_URL` | URL `libsql://...` de FeriaUTH |
+| `DB_AUTH_TOKEN` | Token de escritura de FeriaUTH |
+| `APP_KEY` | Clave Laravel estable. Para una instalación nueva genera una con `php artisan key:generate --show`. |
+| `FERIA_FINGERPRINT_KEY` | Clave estable. Para una instalación nueva genera una con `php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'`. |
+| `APP_URL` | Si usas un dominio personalizado, configura su URL HTTPS. En otro caso se toma `RENDER_EXTERNAL_URL`. |
+
+Deja `DB_DATABASE` sin definir en Render para conectar en modo remoto. La configuración local sigue usando su archivo SQLite. Render se encarga de TLS en el balanceador. El arranque de Render habilita el encabezado de esquema reenviado para el tráfico del balanceador. Si tienes IP o rangos definidos para tus proxies, configúralos en `FERIA_PROXIES_HTTPS`.
+
+Mantén `.env`, las claves, el token y los archivos SQLite fuera de Git. El build usa los archivos de dependencias bloqueados y no necesita los secretos. Para una base nueva, guarda de forma segura las dos claves generadas. Si transfieres datos cifrados desde SQLite, conserva las claves con que se cifraron los datos y se calcularon las huellas.
+
+### 3. Primer ingreso
+
+Turso recién inicializado contiene tablas vacías. Desde la Shell de Render, si tu plan la incluye, crea el administrador con `php artisan feria:admin admin@tu-dominio.edu`. Si no dispones de Shell, puedes ejecutar el mismo comando desde otra instalación Linux del proyecto con la extensión de Turso y las variables de Render configuradas. Después crea la edición del evento y sus jurados desde la interfaz. Las cuentas y evaluaciones locales requieren una migración de datos aparte si deseas conservarlas en producción.
+
+El servicio web recibe evaluaciones y guarda las notificaciones en Turso. Para el envío automático de resultados programa `php artisan feria:avisos` en un servicio separado con las mismas variables de conexión y los datos del proveedor de correo o SMS.

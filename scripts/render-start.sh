@@ -1,0 +1,49 @@
+#!/bin/sh
+set -eu
+
+APP_URL=${APP_URL:-${RENDER_EXTERNAL_URL:-}}
+export APP_URL
+case "$APP_URL" in
+    https://?*) ;;
+    *) echo 'Configura APP_URL con la URL HTTPS del servicio.' >&2; exit 1 ;;
+esac
+
+if [ "${RENDER:-}" = true ]; then
+    # Render termina TLS en el balanceador. Solo se confía en el esquema reenviado.
+    export FERIA_PROXIES_HTTPS="${FERIA_PROXIES_HTTPS:-*}"
+fi
+
+: "${APP_KEY:?Configura APP_KEY en Render.}"
+: "${FERIA_FINGERPRINT_KEY:?Configura FERIA_FINGERPRINT_KEY en Render.}"
+: "${DB_AUTH_TOKEN:?Configura el token de Turso en Render.}"
+case "${DB_SYNC_URL:-}" in
+    libsql://?*) ;;
+    *) echo 'Configura DB_SYNC_URL con la URL libsql:// de Turso.' >&2; exit 1 ;;
+esac
+if [ "${DB_CONNECTION:-}" != libsql ] || [ -n "${DB_DATABASE:-}" ]; then
+    echo 'Usa DB_CONNECTION=libsql y omite DB_DATABASE para conectar directamente a Turso.' >&2
+    exit 1
+fi
+
+php scripts/render-check.php
+
+port=${PORT:-10000}
+case "$port" in
+    ''|*[!0-9]*) echo 'PORT debe ser numérico.' >&2; exit 1 ;;
+esac
+printf 'Listen %s\n' "$port" > /etc/apache2/ports.conf
+cat > /etc/apache2/sites-available/000-default.conf <<EOF
+<VirtualHost *:$port>
+    DocumentRoot /var/www/html/public
+    <Directory /var/www/html/public>
+        Options -Indexes +FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    AddType application/manifest+json .webmanifest
+    ErrorLog /dev/stderr
+    CustomLog /dev/stdout combined
+</VirtualHost>
+EOF
+
+exec apache2-foreground
