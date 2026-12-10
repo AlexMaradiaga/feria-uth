@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Http\Session\TursoDatabaseSessionHandler;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -21,6 +23,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $connection = config('session.connection') ?? config('database.default');
+        if (config("database.connections.{$connection}.driver") === 'libsql') {
+            Session::extend('database', fn ($app) => new TursoDatabaseSessionHandler(
+                $app['db']->connection($connection),
+                config('session.table'),
+                config('session.lifetime'),
+                $app,
+            ));
+        }
+
         ResetPassword::toMailUsing(function ($user, string $token): MailMessage {
             $url = rtrim(config('app.url'), '/').route('password.reset', [
                 'token' => $token,
