@@ -2,7 +2,7 @@
 import { Link, usePage } from '@inertiajs/vue3';
 
 const page = usePage();
-const universityLogo = '/icons/uth-180.png';
+const universityLogo = '/uth-icons/uth-180.png';
 </script>
 
 <template>
