@@ -211,11 +211,11 @@ final class RegistrationSync
                 $project['categoria_id'] = $ids->count() === 1 ? $ids->first() : null;
                 $project['categoria_manual'] = false;
                 if ($specific->isEmpty()) {
-                    $notes[] = 'Falta una fila con este proyecto y clase en la pestaña CATEGORIAS de SharePoint.';
+                    $notes[] = 'Falta una fila con este proyecto y clase en la pestaña CATEGORIAS del catálogo.';
                 } elseif ($compatible->isEmpty()) {
-                    $notes[] = 'La modalidad difiere entre la inscripción y el catálogo de SharePoint.';
+                    $notes[] = 'La modalidad difiere entre la inscripción y el catálogo de la feria.';
                 } elseif ($ids->count() > 1) {
-                    $notes[] = 'El catálogo de SharePoint contiene varias categorías para esta participación.';
+                    $notes[] = 'El catálogo de la feria contiene varias categorías para esta participación.';
                 }
                 $summary['requieren revisión'] += (int) ($notes !== []);
                 unset($project['timestamp']);

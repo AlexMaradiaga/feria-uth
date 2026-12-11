@@ -177,7 +177,7 @@ function publish(id) {
                     <p v-if="project.observacion_revision" class="rounded-md bg-amber-50 p-2 text-sm text-amber-950">{{ project.observacion_revision }}</p>
 
                     <p v-if="project.categoria_manual && !(asignaciones[project.id] ?? []).length" class="rounded-md bg-amber-50 p-2 text-sm text-amber-950">
-                        Actualiza las inscripciones para comprobar la categoría con el catálogo de SharePoint.
+                        Actualiza las inscripciones para comprobar la categoría con el catálogo de la feria.
                     </p>
 
                     <details v-if="(asignaciones[project.id] ?? []).length || project.nota_publicada !== null" class="rounded-md bg-slate-50 px-3 py-2">

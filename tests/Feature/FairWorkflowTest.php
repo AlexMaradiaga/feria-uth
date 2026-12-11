@@ -77,6 +77,7 @@ final class FairWorkflowTest extends TestCase
             $writer->getCurrentSheet()->setName('CATEGORIAS');
             $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['', 'N.º', 'Nombre del proyecto', 'Clase', 'Categoría']));
             $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['', 1, 'Estación solar', 'Fisica', 'Ciencias']));
+            $writer->addNewSheetAndMakeItCurrent()->setName('PROYECTOS');
             $writer->addNewSheetAndMakeItCurrent()->setName('CLASES');
             $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Título del proyecto', 'Asignatura', 'Nombre del coordinador', 'Modalidad de participación']));
             $writer->addRow(\OpenSpout\Common\Entity\Row::fromValues(['Estación solar', 'Física', 'María', 'Presencial']));
@@ -87,7 +88,7 @@ final class FairWorkflowTest extends TestCase
         }
 
         Http::fake([
-            'https://docs.google.com/spreadsheets/d/test_for_fair_workflow/export?format=csv&gid=23' => Http::response($csv, 200, ['Content-Type' => 'text/csv; charset=utf-8']),
+            'https://docs.google.com/spreadsheets/d/test_for_fair_workflow/export?format=csv&gid=23' => fn () => Http::response($csv, 200, ['Content-Type' => 'text/csv; charset=utf-8']),
             'https://uthhn.sharepoint.com/sites/feria/catalogo.xlsx?download=1' => Http::response($xls),
         ]);
         $fair = $this->fair();
@@ -102,6 +103,22 @@ final class FairWorkflowTest extends TestCase
         $this->assertSame(0, $result['filas incompletas']);
         $this->assertSame(2, DB::table('proyectos')->whereNotNull('categoria_id')->count());
         Http::assertSentCount(2);
+
+        $admin = User::factory()->create(['rol' => 'admin']);
+        $googleCatalog = 'https://docs.google.com/spreadsheets/d/test_for_google_catalog/edit#gid=45';
+        DB::table('ferias')->where('id', $fair->id)->update([
+            'enlace_inscripciones' => Crypt::encryptString('https://docs.google.com/spreadsheets/d/test_for_fair_workflow/edit#gid=23'),
+            'pestana_hoja' => 'gid:23',
+        ]);
+        Http::fake([
+            'https://docs.google.com/spreadsheets/d/test_for_google_catalog/export?format=xlsx' => Http::response($xls),
+        ]);
+        $this->actingAs($admin)->patch("/admin/ferias/{$fair->id}/fuentes", ['catalog' => $googleCatalog, 'faculty' => 'Ingeniería'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->from("/admin/ferias/{$fair->id}")->post("/admin/ferias/{$fair->id}/actualizar")
+            ->assertRedirect("/admin/ferias/{$fair->id}")->assertSessionHasNoErrors()->assertSessionHas('status');
+        $this->assertSame(2, DB::table('proyectos')->whereNotNull('categoria_id')->count());
+        Http::assertSent(fn ($request) => $request->url() === 'https://docs.google.com/spreadsheets/d/test_for_google_catalog/export?format=xlsx');
     }
 
     public function test_sources_are_saved_per_faculty_and_one_link_can_be_updated(): void

@@ -13,16 +13,30 @@ final class SharePointCatalog
 {
     public function fetch(object $fair): array
     {
+        $link = empty($fair->enlace_catalogo) ? '' : Crypt::decryptString($fair->enlace_catalogo);
+        $sheetId = FairSources::googleCatalogId($link);
+        if ($sheetId !== null) {
+            $message = 'No se pudo leer el catálogo de Google Sheets. Verifica que cualquiera con el enlace pueda verlo y que la exportación esté habilitada.';
+            $file = SourceDownload::get(
+                'https://docs.google.com/spreadsheets/d/'.$sheetId.'/export?format=xlsx',
+                fn ($host) => $host === 'docs.google.com'
+                    || preg_match('/^doc-[a-z0-9-]+-sheets\.googleusercontent\.com$/D', $host),
+                $message
+            );
+
+            return $this->readWorkbook(SourceDownload::body($file, $message), $message);
+        }
+
         $config = config('feria.sharepoint');
         $config['drive'] = $fair->id_biblioteca_catalogo;
         $config['item'] = $fair->id_archivo_catalogo;
         $allowed = array_map('trim', explode(',', $config['download_hosts']));
         $message = 'SharePoint no entregó el catálogo como archivo Excel. Revisa el permiso de descarga del enlace o configura su acceso de lectura.';
         if (collect($config)->contains(fn ($value) => blank($value))) {
-            if (empty($fair->enlace_catalogo)) {
+            if ($link === '') {
                 throw new RuntimeException($message);
             }
-            $url = explode('#', Crypt::decryptString($fair->enlace_catalogo), 2)[0];
+            $url = explode('#', $link, 2)[0];
             $url = preg_match('/[?&]download=/i', $url)
                 ? preg_replace('/([?&])download=[^&]*/i', '${1}download=1', $url)
                 : $url.(str_contains($url, '?') ? '&' : '?').'download=1';

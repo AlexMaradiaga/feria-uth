@@ -17,7 +17,7 @@ final class FairSources
             'catalog' => 'required|url:https|max:2048',
         ], [
             'registrations.*' => 'Pega el enlace HTTPS de la hoja de inscripciones.',
-            'catalog.*' => 'Pega el enlace HTTPS al catálogo en SharePoint.',
+            'catalog.*' => 'Pega el enlace HTTPS al catálogo de Google Sheets o SharePoint.',
         ])->validate();
 
         $google = parse_url($data['registrations']);
@@ -28,8 +28,12 @@ final class FairSources
 
         $catalogHost = parse_url($data['catalog'], PHP_URL_HOST);
         $allowed = array_map('trim', explode(',', config('feria.sharepoint.download_hosts')));
-        if (! in_array($catalogHost, $allowed, true)) {
-            throw ValidationException::withMessages(['catalog' => 'El enlace del catálogo debe ser de un sitio SharePoint institucional autorizado.']);
+        if ($catalogHost === 'docs.google.com') {
+            if (self::googleCatalogId($data['catalog']) === null) {
+                throw ValidationException::withMessages(['catalog' => 'Abre el catálogo en Google Sheets y copia el enlace de la hoja.']);
+            }
+        } elseif (! in_array($catalogHost, $allowed, true)) {
+            throw ValidationException::withMessages(['catalog' => 'Usa un enlace de Google Sheets o de un sitio SharePoint institucional autorizado.']);
         }
 
         parse_str($google['fragment'] ?? '', $fragment);
@@ -40,6 +44,18 @@ final class FairSources
         }
 
         return ['id_hoja_google' => $match[1], 'pestana_hoja' => $gid === null ? 'gid:primera' : 'gid:'.(int) $gid];
+    }
+
+    public static function googleCatalogId(string $url): ?string
+    {
+        $parts = parse_url($url);
+        if (($parts['scheme'] ?? '') !== 'https' || ($parts['host'] ?? '') !== 'docs.google.com'
+            || isset($parts['port']) || isset($parts['user'])
+            || ! preg_match('~^/spreadsheets/d/([A-Za-z0-9_-]{15,100})(?:/|$)~', $parts['path'] ?? '', $match)) {
+            return null;
+        }
+
+        return $match[1];
     }
 
     public function save(array $links, ?object $fair, ?string $name = null): int

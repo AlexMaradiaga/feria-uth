@@ -26,7 +26,7 @@ function save() {
             <input v-model="form.registrations" type="url" required maxlength="2048" placeholder="Enlace de Google Sheets">
         </label>
         <label>Enlace del catálogo
-            <input v-model="form.catalog" type="url" required maxlength="2048" placeholder="Enlace de SharePoint">
+            <input v-model="form.catalog" type="url" required maxlength="2048" placeholder="Enlace de Google Sheets o SharePoint">
         </label>
         <button class="primary justify-self-start" :disabled="form.processing">
             {{ fair ? 'Guardar fuentes' : 'Registrar edición' }}
