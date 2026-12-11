@@ -154,10 +154,25 @@ final class SharePointCatalog
 
         return FairTransaction::run(function () use ($fairId, $rules) {
             DB::table('reglas_catalogo')->whereIn('categoria_id', DB::table('categorias')->select('id')->where('feria_id', $fairId))->delete();
-            foreach ($rules as [$label, $class, $titulo, $modalidad]) {
-                DB::table('categorias')->insertOrIgnore(['feria_id' => $fairId, 'nombre' => $label]);
-                $id = DB::table('categorias')->where(['feria_id' => $fairId, 'nombre' => $label])->value('id');
-                DB::table('reglas_catalogo')->insertOrIgnore(['categoria_id' => $id, 'clave_clase' => $class, 'clave_titulo' => $titulo, 'modalidad' => $modalidad]);
+            $categories = array_map(
+                fn ($name) => ['feria_id' => $fairId, 'nombre' => $name],
+                array_unique(array_column($rules, 0))
+            );
+            foreach (array_chunk($categories, 100) as $batch) {
+                DB::table('categorias')->insertOrIgnore($batch);
+            }
+            $ids = DB::table('categorias')->where('feria_id', $fairId)->pluck('id', 'nombre');
+            $entries = array_map(
+                fn ($rule) => [
+                    'categoria_id' => $ids[$rule[0]],
+                    'clave_clase' => $rule[1],
+                    'clave_titulo' => $rule[2],
+                    'modalidad' => $rule[3],
+                ],
+                $rules
+            );
+            foreach (array_chunk($entries, 100) as $batch) {
+                DB::table('reglas_catalogo')->insertOrIgnore($batch);
             }
 
             return count($rules);

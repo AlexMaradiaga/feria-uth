@@ -77,6 +77,12 @@ final class FairController extends Controller
             ->get(['id', 'proyecto_id', 'canal', 'estado', 'intentos'])->groupBy('proyecto_id');
         $sources = $edition->enlace_inscripciones !== null && $edition->enlace_catalogo !== null;
         $categoryJudges = $this->categoryJudges($fair);
+        $summary = (clone $activos)->selectRaw('
+            COUNT(*) AS inscritos,
+            COUNT(CASE WHEN observacion_revision IS NOT NULL OR categoria_id IS NULL OR categoria_manual THEN 1 END) AS revision,
+            COUNT(CASE WHEN EXISTS (SELECT 1 FROM asignaciones WHERE proyecto_id = proyectos.id) THEN 1 END) AS asignados,
+            COUNT(publicado_en) AS publicados
+        ')->first();
 
         return Inertia::render('Fair', [
             'fair' => ['id' => $fair, 'nombre' => $edition->nombre, 'facultad' => $edition->facultad, 'rubrica_bloqueada' => (bool) $edition->rubrica_bloqueada, 'rubrica' => json_decode($edition->rubrica, true)],
@@ -96,12 +102,7 @@ final class FairController extends Controller
                 'ultima_actualizacion' => DB::table('eventos_auditoria')->where(['accion' => 'sync.sources', 'entidad_id' => $fair])
                     ->latest('id')->value('registrado_en'),
             ],
-            'resumen' => [
-                'inscritos' => (clone $activos)->count(),
-                'revision' => (clone $activos)->where($revision)->count(),
-                'asignados' => (clone $activos)->whereIn('id', DB::table('asignaciones')->select('proyecto_id'))->count(),
-                'publicados' => (clone $activos)->whereNotNull('publicado_en')->count(),
-            ],
+            'resumen' => array_map('intval', (array) $summary),
             'smsEnabled' => filled(config('feria.sms.sid')) && filled(config('feria.sms.token')) && filled(config('feria.sms.from')),
         ]);
     }

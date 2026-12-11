@@ -42,7 +42,8 @@ cat > /etc/apache2/sites-available/000-default.conf <<EOF
     </Directory>
     AddType application/manifest+json .webmanifest
     ErrorLog /dev/stderr
-    CustomLog /dev/stdout combined
+    LogFormat "%h %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\" duration_us=%D" timed
+    CustomLog /dev/stdout timed
 </VirtualHost>
 EOF
 

@@ -148,7 +148,14 @@ final class RegistrationSync
             $rules = DB::table('reglas_catalogo')->join('categorias', 'categorias.id', '=', 'reglas_catalogo.categoria_id')
                 ->where('categorias.feria_id', $fair->id)->where('clave_titulo', '!=', '')
                 ->get(['clave_clase', 'clave_titulo', 'modalidad', 'categoria_id'])->groupBy(fn ($rule) => self::catalogKey($rule->clave_clase));
+            $existingProjects = DB::table('proyectos')->where('feria_id', $fair->id)
+                ->select(['id', 'clave_origen', 'huella_inscripcion', 'publicado_en'])
+                ->selectRaw('EXISTS (SELECT 1 FROM asignaciones WHERE proyecto_id = proyectos.id) as tiene_jurado')
+                ->get();
+            $byFingerprint = $existingProjects->keyBy('huella_inscripcion');
+            $byOrigin = $existingProjects->keyBy('clave_origen');
             $seen = [];
+            $writes = [];
 
             foreach ($rows as $row) {
                 if (count(array_filter($row, fn ($value) => trim((string) $value) !== '')) === 0) {
@@ -178,17 +185,15 @@ final class RegistrationSync
                 $huella_inscripcion = hash_hmac('sha256', json_encode(array_map(fn ($field) => self::key($project[$field]), $fields), JSON_THROW_ON_ERROR), $secret);
                 $sourceKey = hash_hmac('sha256', $project['timestamp'], $secret);
                 $collisionKey = hash_hmac('sha256', $project['timestamp'].'|'.$huella_inscripcion, $secret);
-                $proyectos = DB::table('proyectos')->where('feria_id', $fair->id);
-                $oldFingerprint = (clone $proyectos)->where('huella_inscripcion', $huella_inscripcion)->first();
-                $existing = (clone $proyectos)->where('clave_origen', $sourceKey)->first();
+                $oldFingerprint = $byFingerprint->get($huella_inscripcion);
                 if (($oldFingerprint && ! in_array($oldFingerprint->clave_origen, [$sourceKey, $collisionKey], true)) || isset($seen[$huella_inscripcion])) {
                     $summary['duplicados']++;
                     continue;
                 }
                 if (isset($seen[$sourceKey]) || $oldFingerprint?->clave_origen === $collisionKey) {
                     $sourceKey = $collisionKey;
-                    $existing = (clone $proyectos)->where('clave_origen', $sourceKey)->first();
                 }
+                $existing = $byOrigin->get($sourceKey);
                 $seen[$huella_inscripcion] = $seen[$sourceKey] = true;
 
                 $notes = [];
@@ -224,14 +229,19 @@ final class RegistrationSync
                 }
 
                 $project['observacion_revision'] = $notes === [] ? null : implode(' ', $notes);
-                if ($existing) {
-                    if (! DB::table('asignaciones')->where('proyecto_id', $existing->id)->exists() && ! $existing->publicado_en) {
-                        DB::table('proyectos')->where('id', $existing->id)->update($project + ['huella_inscripcion' => $huella_inscripcion]);
+                if (! $existing || (! $existing->tiene_jurado && ! $existing->publicado_en)) {
+                    $writes[] = $project + ['feria_id' => $fair->id, 'huella_inscripcion' => $huella_inscripcion, 'clave_origen' => $sourceKey];
+                    if ($existing) {
+                        $byFingerprint->forget($existing->huella_inscripcion);
                     }
-                } else {
-                    DB::table('proyectos')->insert($project + ['feria_id' => $fair->id, 'huella_inscripcion' => $huella_inscripcion, 'clave_origen' => $sourceKey]);
+                    $byFingerprint->put($huella_inscripcion, (object) ['clave_origen' => $sourceKey]);
                 }
                 $summary['proyectos']++;
+            }
+
+            foreach (array_chunk($writes, 40) as $batch) {
+                $columnsToUpdate = array_values(array_diff(array_keys($batch[0]), ['feria_id', 'clave_origen']));
+                DB::table('proyectos')->upsert($batch, ['feria_id', 'clave_origen'], $columnsToUpdate);
             }
 
             return $summary;
