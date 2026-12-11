@@ -40,7 +40,7 @@ COPY database/ database/
 COPY public/ public/
 COPY resources/ resources/
 COPY routes/ routes/
-COPY scripts/render-start.sh scripts/render-check.php scripts/
+COPY scripts/render-start.sh scripts/render-check.php scripts/fix-libsql-decoder.php scripts/
 COPY --from=frontend /app/public/build /var/www/html/public/build
 RUN set -eux; \
     mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs; \

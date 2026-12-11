@@ -138,7 +138,7 @@ final class SharePointCatalog
             throw new RuntimeException('No se encontraron relaciones de proyecto, clase y categoría en la hoja CATEGORIAS.');
         }
 
-        return DB::transaction(function () use ($fairId, $rules) {
+        return FairTransaction::run(function () use ($fairId, $rules) {
             DB::table('reglas_catalogo')->whereIn('categoria_id', DB::table('categorias')->select('id')->where('feria_id', $fairId))->delete();
             foreach ($rules as [$label, $class, $titulo, $modalidad]) {
                 DB::table('categorias')->insertOrIgnore(['feria_id' => $fairId, 'nombre' => $label]);

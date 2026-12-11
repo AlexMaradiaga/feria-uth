@@ -143,7 +143,7 @@ final class RegistrationSync
             throw new RuntimeException('Configura FERIA_FINGERPRINT_KEY.');
         }
 
-        return DB::transaction(function () use ($fair, $rows, $columns, $secret, $catalogModalities) {
+        return FairTransaction::run(function () use ($fair, $rows, $columns, $secret, $catalogModalities) {
             $summary = ['proyectos' => 0, 'duplicados' => 0, 'filas incompletas' => 0, 'requieren revisión' => 0];
             $rules = DB::table('reglas_catalogo')->join('categorias', 'categorias.id', '=', 'reglas_catalogo.categoria_id')
                 ->where('categorias.feria_id', $fair->id)->where('clave_titulo', '!=', '')

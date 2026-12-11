@@ -22,7 +22,9 @@ final class TursoSessionTest extends TestCase
         $db->table('sessions')->insert(['id' => $id, 'payload' => $stored, 'last_activity' => now()->timestamp]);
 
         $decoded = \decodeDoubleBase64Rows([['payload' => $stored]])[0]['payload'];
-        $this->assertNotSame($encrypted, base64_decode($decoded));
+        $this->assertSame($encrypted, base64_decode($decoded));
+        $json = json_encode(["criterio"]);
+        $this->assertSame($json, \decodeDoubleBase64Rows([["rubrica" => $json]])[0]["rubrica"]);
 
         $prefix = 'feria-session:';
         $selected = $db->table('sessions')->selectRaw('(? || payload) AS payload', [$prefix])->find($id);

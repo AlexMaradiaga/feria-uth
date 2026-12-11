@@ -48,7 +48,7 @@ final class FairSources
             'faculty' => 'required|string|max:120',
         ], ['faculty.*' => 'Indica la facultad a la que pertenece la edición.'])->validate()['faculty'];
 
-        return DB::transaction(function () use ($links, $fair, $name, $faculty) {
+        return FairTransaction::run(function () use ($links, $fair, $name, $faculty) {
             if ($fair) {
                 $fair = DB::table('ferias')->where('id', $fair->id)->firstOrFail();
             }

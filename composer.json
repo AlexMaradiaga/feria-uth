@@ -37,6 +37,7 @@
     },
     "scripts": {
         "post-autoload-dump": [
+            "@php scripts/fix-libsql-decoder.php",
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
         ],
