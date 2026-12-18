@@ -271,11 +271,11 @@ final class FairWorkflowTest extends TestCase
     {
         $this->app['env'] = 'production';
         config(['mail.default' => 'log']);
-        config(['app.url' => 'https://localhost']);
+        config(['app.url' => 'https://127.0.0.1']);
         Notification::fake();
         $admin = User::factory()->create(['rol' => 'admin']);
 
-        $this->actingAs($admin)->withSession(['_token' => 'csrf-test'])->post('https://localhost/admin/jurados', [
+        $this->actingAs($admin)->withSession(['_token' => 'csrf-test'])->post('https://127.0.0.1/admin/jurados', [
             'name' => 'Juez QA', 'email' => 'qa-judge@example.test', '_token' => 'csrf-test',
         ])->assertRedirect('/admin/jurados')->assertSessionHas('judgeAccessLink');
         $judge = User::where('email', 'qa-judge@example.test')->firstOrFail();
@@ -284,7 +284,7 @@ final class FairWorkflowTest extends TestCase
         $this->assertTrue(Password::tokenExists($judge, $token));
         Notification::assertNothingSent();
 
-        $this->post("https://localhost/admin/jurados/{$judge->id}/recuperar", ['manual' => true, '_token' => 'csrf-test'])
+        $this->post("https://127.0.0.1/admin/jurados/{$judge->id}/recuperar", ['manual' => true, '_token' => 'csrf-test'])
             ->assertRedirect('/admin/jurados')->assertSessionHas('judgeAccessLink');
         $this->assertFalse(Password::tokenExists($judge, $token));
     }

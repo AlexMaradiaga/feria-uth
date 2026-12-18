@@ -124,11 +124,27 @@ final class FourJudgeWorkflowTest extends TestCase
         $this->assertDatabaseHas('asignaciones', ['id' => $pending->id, 'nota_total' => 40, 'motivo_nota_baja' => 'proyecto_no_funciona']);
         $this->get("/mis-proyectos/{$pending->id}")->assertOk()->assertViewHas('page', fn ($page) => $page['props']['assignment']['submitted']);
         $this->patch("/mis-proyectos/{$pending->id}", $payload)->assertConflict();
+        $reopenUrl = "$adminUrl/proyectos/{$projects[0]}/evaluaciones/{$pending->id}/reabrir";
+        $this->patch($reopenUrl)->assertForbidden();
+        $this->post('/salir')->assertRedirect();
+
+        $this->actingAs($admin)->get($adminUrl)->assertOk()->assertViewHas('page', function ($page) use ($projects) {
+            return collect($page['props']['asignaciones'][$projects[0]])->contains(
+                fn ($review) => (int) $review->nota_total === 40 && $review->motivo_nota_baja === 'proyecto_no_funciona'
+            );
+        });
+        $this->patch($reopenUrl)->assertRedirect()->assertSessionHas('status', 'Evaluación reabierta.');
+        $this->assertDatabaseHas('asignaciones', ['id' => $pending->id, 'enviado_en' => null, 'nota_total' => null]);
+        $this->post('/salir')->assertRedirect();
+        $this->loginJudge($fourth, $password);
+        $this->patch("/mis-proyectos/{$pending->id}", $payload + ['motivo_nota_baja' => 'proyecto_no_funciona'])
+            ->assertRedirect(route('judge.index'))->assertSessionHasNoErrors();
         $this->post('/salir')->assertRedirect();
 
         $this->actingAs($admin)->post("$adminUrl/proyectos/{$projects[0]}/publicar", ['canal' => 'email'])
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertDatabaseHas('proyectos', ['id' => $projects[0], 'nota_publicada' => 85]);
+        $this->patch($reopenUrl)->assertConflict();
         $this->assertSame(1, $this->podiums($adminUrl)['Ingeniería']['pendientes']);
     }
 
