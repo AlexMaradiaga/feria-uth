@@ -267,6 +267,28 @@ final class FairWorkflowTest extends TestCase
         $this->assertDatabaseHas('avisos_resultados', ['proyecto_id' => $project->id, 'estado' => 'sent', 'intentos' => 1]);
     }
 
+    public function test_production_admin_can_copy_an_invitation_without_a_mail_provider(): void
+    {
+        $this->app['env'] = 'production';
+        config(['mail.default' => 'log']);
+        config(['app.url' => 'https://localhost']);
+        Notification::fake();
+        $admin = User::factory()->create(['rol' => 'admin']);
+
+        $this->actingAs($admin)->withSession(['_token' => 'csrf-test'])->post('https://localhost/admin/jurados', [
+            'name' => 'Juez QA', 'email' => 'qa-judge@example.test', '_token' => 'csrf-test',
+        ])->assertRedirect('/admin/jurados')->assertSessionHas('judgeAccessLink');
+        $judge = User::where('email', 'qa-judge@example.test')->firstOrFail();
+        $link = session('judgeAccessLink')['url'];
+        $token = basename(parse_url($link, PHP_URL_PATH));
+        $this->assertTrue(Password::tokenExists($judge, $token));
+        Notification::assertNothingSent();
+
+        $this->post("https://localhost/admin/jurados/{$judge->id}/recuperar", ['manual' => true, '_token' => 'csrf-test'])
+            ->assertRedirect('/admin/jurados')->assertSessionHas('judgeAccessLink');
+        $this->assertFalse(Password::tokenExists($judge, $token));
+    }
+
     public function test_admin_can_send_judge_recovery(): void
     {
         Notification::fake();

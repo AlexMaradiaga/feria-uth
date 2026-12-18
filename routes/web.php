@@ -32,7 +32,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/ferias/{fair}/proyectos/{project}/publicar', [FairController::class, 'publish'])->whereNumber(['fair', 'project']);
         Route::post('/ferias/{fair}/proyectos/{project}/avisos/{avisos_resultados}/reintentar', [FairController::class, 'retryDelivery'])->whereNumber(['fair', 'project', 'avisos_resultados']);
         Route::get('/jurados', [FairController::class, 'judges']);
-        Route::post('/jurados', [FairController::class, 'createJudge']);
+        Route::post('/jurados', [FairController::class, 'createJudge'])->middleware('throttle:8,1');
+        Route::patch('/jurados/{judge}', [FairController::class, 'updateJudge'])->whereNumber('judge');
+        Route::delete('/jurados/{judge}', [FairController::class, 'disableJudge'])->whereNumber('judge');
+        Route::post('/jurados/{judge}/habilitar', [FairController::class, 'enableJudge'])->whereNumber('judge');
         Route::post('/jurados/{judge}/recuperar', [FairController::class, 'resetJudge'])->whereNumber('judge')->middleware('throttle:8,1');
     });
 

@@ -29,7 +29,7 @@ function save() {
             <input v-model="form.catalog" type="url" required maxlength="2048" placeholder="Enlace de Google Sheets o SharePoint">
         </label>
         <button class="primary justify-self-start" :disabled="form.processing">
-            {{ fair ? 'Guardar fuentes' : 'Registrar edición' }}
+            {{ form.processing ? 'Guardando…' : (fair ? 'Guardar fuentes' : 'Registrar edición') }}
         </button>
     </form>
 </template>

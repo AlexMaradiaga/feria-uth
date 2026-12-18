@@ -39,6 +39,16 @@ final class FairController extends Controller
         $id = DB::transaction(function () use ($sources, $data, $edition, $request) {
             $id = $sources->save($data, $edition);
             $this->audit($request, $edition ? 'sources.updated' : 'sources.created', $id);
+            $changes = [];
+            foreach (['registrations' => 'enlace_inscripciones', 'catalog' => 'enlace_catalogo'] as $key => $column) {
+                $before = $edition?->{$column} ? Crypt::decryptString($edition->{$column}) : null;
+                if (isset($data[$key]) && $data[$key] !== $before) {
+                    $changes[$key] = ['anterior' => $before, 'actual' => $data[$key]];
+                }
+            }
+            if ($changes !== []) {
+                $this->audit($request, 'sources.history:'.Crypt::encryptString(json_encode($changes, JSON_THROW_ON_ERROR)), $id);
+            }
 
             return $id;
         }, 3);
@@ -54,6 +64,7 @@ final class FairController extends Controller
             'clase' => 'nullable|string|max:200',
             'modalidad' => 'nullable|in:virtual,presencial',
             'revision' => 'nullable|in:1',
+            'estado' => 'nullable|in:asignados,publicados',
         ]);
         $activos = DB::table('proyectos')->where('feria_id', $fair)->where('activo', true);
         $revision = fn ($query) => $query->whereNotNull('observacion_revision')
@@ -61,6 +72,12 @@ final class FairController extends Controller
         $proyectos = clone $activos;
         if (isset($filters['revision'])) {
             $proyectos->where($revision);
+        }
+        if (($filters['estado'] ?? null) === 'asignados') {
+            $proyectos->whereIn('id', DB::table('asignaciones')->select('proyecto_id'));
+        }
+        if (($filters['estado'] ?? null) === 'publicados') {
+            $proyectos->whereNotNull('publicado_en');
         }
         foreach (['category' => 'categoria_id', 'clase' => 'clase', 'modalidad' => 'modalidad'] as $filter => $column) {
             if (isset($filters[$filter])) {
@@ -102,6 +119,17 @@ final class FairController extends Controller
                 'ultima_actualizacion' => DB::table('eventos_auditoria')->where(['accion' => 'sync.sources', 'entidad_id' => $fair])
                     ->latest('id')->value('registrado_en'),
             ],
+            'historialFuentes' => Inertia::optional(fn () => DB::table('eventos_auditoria')
+                ->join('users', 'users.id', '=', 'eventos_auditoria.usuario_id')
+                ->where('entidad_id', $fair)->where('accion', 'like', 'sources.history:%')
+                ->latest('eventos_auditoria.id')->limit(50)
+                ->get(['eventos_auditoria.id', 'accion', 'registrado_en', 'users.name'])
+                ->map(fn ($event) => [
+                    'id' => $event->id,
+                    'usuario' => $event->name,
+                    'fecha' => \Illuminate\Support\Carbon::parse($event->registrado_en)->setTimezone('America/Tegucigalpa')->format('d/m/Y H:i'),
+                    'cambios' => json_decode(Crypt::decryptString(substr($event->accion, strlen('sources.history:'))), true, flags: JSON_THROW_ON_ERROR),
+                ])),
             'resumen' => array_map('intval', (array) $summary),
             'smsEnabled' => filled(config('feria.sms.sid')) && filled(config('feria.sms.token')) && filled(config('feria.sms.from')),
         ]);
@@ -306,7 +334,7 @@ final class FairController extends Controller
         return Inertia::render('Judges', [
             'judges' => User::where('rol', 'judge')->orderBy('name')->get(['id', 'name', 'email', 'habilitado']),
             'localAccess' => $this->usesLocalJudgeLinks(),
-            'accessLink' => $this->usesLocalJudgeLinks() ? $request->session()->get('judgeAccessLink') : null,
+            'accessLink' => $request->session()->get('judgeAccessLink'),
         ]);
     }
 
@@ -317,23 +345,73 @@ final class FairController extends Controller
         $judge = new User($data);
         $judge->forceFill(['rol' => 'judge', 'password' => Hash::make(Str::random(64)), 'habilitado' => true])->save();
         $this->audit($request, 'judge.created', $judge->id);
-        if ($this->usesLocalJudgeLinks()) {
-            return $this->localJudgeLink($judge);
-        }
+        return $this->sendJudgeAccess($judge, $this->usesLocalJudgeLinks() || $request->boolean('manual'), true);
+    }
 
-        return back()->with('status', 'Cuenta creada. Usa Restablecer acceso para enviar la invitación.');
+    public function updateJudge(Request $request, int $judge)
+    {
+        $account = User::where('rol', 'judge')->findOrFail($judge);
+        $request->merge(['email' => Str::lower((string) $request->input('email'))]);
+        $data = $request->validate([
+            'name' => 'required|string|max:150',
+            'email' => ['required', 'email', 'max:254', Rule::unique('users')->ignore($account->id)],
+        ]);
+        \App\Services\FairTransaction::run(function () use ($request, $account, $data) {
+            if ($account->email !== $data['email']) {
+                Password::deleteToken($account);
+                DB::table('sessions')->where('user_id', $account->id)->delete();
+            }
+            $account->update($data);
+            $this->audit($request, 'judge.updated', $account->id);
+        });
+
+        return redirect('/admin/jurados')->with('status', 'Datos del juez guardados.');
+    }
+
+    public function disableJudge(Request $request, int $judge)
+    {
+        $account = User::where('rol', 'judge')->findOrFail($judge);
+        \App\Services\FairTransaction::run(function () use ($request, $account) {
+            $account->forceFill(['habilitado' => false, 'password' => Hash::make(Str::random(64)), 'remember_token' => Str::random(60)])->save();
+            Password::deleteToken($account);
+            DB::table('sessions')->where('user_id', $account->id)->delete();
+            $this->audit($request, 'judge.disabled', $account->id);
+        });
+
+        return redirect('/admin/jurados')->with('status', 'Acceso retirado. Las evaluaciones se conservan.');
+    }
+
+    public function enableJudge(Request $request, int $judge)
+    {
+        $account = User::where('rol', 'judge')->findOrFail($judge);
+        $account->forceFill(['habilitado' => true])->save();
+        $this->audit($request, 'judge.enabled', $judge);
+
+        return redirect('/admin/jurados')->with('status', 'Cuenta habilitada. Genera un enlace para que el juez configure su acceso.');
     }
 
     public function resetJudge(Request $request, int $judge)
     {
         $account = User::where('rol', 'judge')->where('habilitado', true)->findOrFail($judge);
         $this->audit($request, 'judge.reset_requested', $judge);
-        if ($this->usesLocalJudgeLinks()) {
-            return $this->localJudgeLink($account);
-        }
-        $status = Password::sendResetLink(['email' => $account->email, 'habilitado' => true]);
+        return $this->sendJudgeAccess($account, $this->usesLocalJudgeLinks() || $request->boolean('manual'));
+    }
 
-        return back()->with('status', $status === Password::RESET_LINK_SENT ? 'Enlace enviado.' : 'Espera antes de solicitar otro enlace.');
+    private function sendJudgeAccess(User $judge, bool $manual, bool $created = false)
+    {
+        if ($manual || (app()->isProduction() && in_array(config('mail.default'), ['log', 'array'], true))) {
+            return $this->localJudgeLink($judge);
+        }
+
+        try {
+            $status = Password::sendResetLink(['email' => $judge->email, 'habilitado' => true]);
+        } catch (\Symfony\Component\Mailer\Exception\TransportExceptionInterface) {
+            return $this->localJudgeLink($judge, 'El correo no se pudo enviar. Copia el enlace para compartirlo.');
+        }
+
+        return redirect('/admin/jurados')->with('status', $status === Password::RESET_LINK_SENT
+            ? ($created ? 'Cuenta creada y enlace enviado al correo.' : 'Enlace enviado al correo.')
+            : 'Espera antes de enviar otro enlace o genera uno para compartirlo manualmente.');
     }
 
     private function usesLocalJudgeLinks(): bool
@@ -341,7 +419,7 @@ final class FairController extends Controller
         return app()->isLocal() && config('mail.default') === 'log';
     }
 
-    private function localJudgeLink(User $judge)
+    private function localJudgeLink(User $judge, string $message = 'Enlace de acceso generado.')
     {
         $url = rtrim(config('app.url'), '/').route('password.reset', [
             'token' => Password::createToken($judge),
@@ -349,7 +427,7 @@ final class FairController extends Controller
         ], false);
 
         return redirect('/admin/jurados')->with([
-            'status' => 'Enlace de acceso generado.',
+            'status' => $message,
             'judgeAccessLink' => ['url' => $url, 'name' => $judge->name, 'minutes' => config('auth.passwords.users.expire')],
         ]);
     }

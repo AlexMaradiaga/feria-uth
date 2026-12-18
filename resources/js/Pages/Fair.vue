@@ -8,18 +8,36 @@ import CategoryPodium from '../Components/CategoryPodium.vue';
 const props = defineProps({
     fair: Object, proyectos: Object, categorias: Array, judges: Array, classes: Array,
     asignaciones: Object, deliveries: Object, filters: Object, smsEnabled: Boolean, fuentes: Object, resumen: Object,
+    historialFuentes: Array,
     podios: Array, juradosPorCategoria: [Object, Array],
 });
 const base = '/admin/ferias/' + props.fair.id;
 const rubrica = useForm({ criteria: [...props.fair.rubrica] });
 const selection = useForm({ project_ids: [], judge_ids: [] });
-const filter = useForm({ category: props.filters.category ?? '', clase: props.filters.clase ?? '', modalidad: props.filters.modalidad ?? '', revision: props.filters.revision ?? '' });
+const filter = useForm({ category: props.filters.category ?? '', clase: props.filters.clase ?? '', modalidad: props.filters.modalidad ?? '', revision: props.filters.revision ?? '', estado: props.filters.estado ?? '' });
+const metrics = { inscritos: {}, revision: { revision: '1' }, asignados: { estado: 'asignados' }, publicados: { estado: 'publicados' } };
+function applyFilters(values) {
+    filter.category = '';
+    filter.clase = '';
+    filter.modalidad = '';
+    filter.revision = '';
+    filter.estado = values.estado ?? '';
+    filter.revision = values.revision ?? '';
+    filter.get(base, {
+        onSuccess: () => { selection.project_ids = []; section.value = 'proyectos'; },
+    });
+}
 const lowScoreReasons = {
     proyecto_no_funciona: 'El proyecto no funciona',
     alumnado_no_domina_tema: 'El alumnado no dominaba el tema',
     equipo_ausente: 'No había nadie para ser evaluado',
 };
 const busy = ref(false);
+const loadingHistory = ref(false);
+function loadHistory() {
+    loadingHistory.value = true;
+    router.reload({ only: ['historialFuentes'], onFinish: () => { loadingHistory.value = false; } });
+}
 const section = ref('proyectos');
 const sections = [['proyectos', 'Proyectos'], ['podio', 'Podio'], ['configuracion', 'Configuración']];
 const metricColors = {
@@ -75,14 +93,14 @@ function publish(id) {
                 <Link href="/admin/ferias?historial=1" class="secondary text-slate-900">Ver ediciones</Link>
                 <button v-if="fuentes.registradas" type="button" class="primary"
                     :disabled="busy"
-                    @click="action('/actualizar')">Actualizar desde las hojas</button>
+                    @click="action('/actualizar')">{{ busy ? 'Procesando…' : 'Actualizar desde las hojas' }}</button>
             </div>
         </div>
 
         <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Seguimiento de proyectos">
             <div v-for="[key, label] in Object.entries({ inscritos: 'Inscritos', revision: 'Por revisar', asignados: 'Con jurado', publicados: 'Resultados publicados' })"
                 :key="key" class="rounded-xl border px-3 py-2 sm:px-4" :class="metricColors[key]">
-                <dt class="text-sm font-medium">{{ label }}</dt>
+                <dt><button type="button" class="text-link text-sm font-medium" :disabled="filter.processing" @click="applyFilters(metrics[key])">{{ label }}</button></dt>
                 <dd class="text-2xl font-semibold">{{ resumen[key] }}</dd>
             </div>
         </dl>
@@ -102,11 +120,23 @@ function publish(id) {
                 <p v-else class="quiet mt-3">Pulsa Actualizar desde las hojas para comprobar los enlaces y leer los proyectos.</p>
                 <div class="mt-4">
                     <FairSourcesForm :key="fair.id + '|' + fuentes.registrations + '|' + fuentes.catalog + '|' + fair.facultad" :fair="fair" :sources="fuentes" />
+                    <button type="button" class="secondary mt-4" :disabled="loadingHistory" @click="loadHistory">Consultar historial de enlaces</button>
+                    <p v-if="historialFuentes?.length === 0" class="quiet mt-3">Aún no hay cambios de enlaces registrados en el historial.</p>
+                    <ul v-if="historialFuentes?.length" class="mt-3 grid gap-3">
+                        <li v-for="event in historialFuentes" :key="event.id" class="break-all border-t border-slate-200 pt-3">
+                            <p class="font-semibold">{{ event.usuario }} · {{ event.fecha }}</p>
+                            <div v-for="(change, source) in event.cambios" :key="source" class="mt-2 text-sm">
+                                <p class="font-medium">{{ source === 'catalog' ? 'Catálogo' : 'Inscripciones' }}</p>
+                                <p>Anterior · {{ change.anterior ?? 'Sin enlace' }}</p>
+                                <p>Actual · {{ change.actual }}</p>
+                            </div>
+                        </li>
+                    </ul>
                 </div>
             </details>
             <details class="panel">
                 <summary class="cursor-pointer font-semibold">Rúbrica de evaluación</summary>
-                <p class="quiet mt-3">{{ fair.rubrica_bloqueada ? 'Rúbrica fijada al crear las asignaciones.' : 'Edita los criterios antes de asignar proyectos.' }}</p>
+                <p class="quiet mt-3">{{ fair.rubrica_bloqueada ? 'Rúbrica fijada al crear las asignaciones.' : 'El administrador puede editar y guardar la rúbrica antes de la primera asignación.' }}</p>
                 <form class="mt-4 grid gap-3" @submit.prevent="rubrica.patch(base + '/rubrica', { preserveScroll: true })">
                     <div v-for="(_, index) in rubrica.criteria" :key="index" class="flex items-end gap-2">
                         <label class="flex-1">Criterio {{ index + 1 }} <input v-model="rubrica.criteria[index]" required maxlength="240" :readonly="fair.rubrica_bloqueada"></label>
@@ -140,9 +170,12 @@ function publish(id) {
                         <select v-model="filter.modalidad"><option value="">Todas</option><option value="virtual">Virtual</option><option value="presencial">Presencial</option></select>
                     </label>
                     <label>Estado
-                        <select v-model="filter.revision"><option value="">Todos</option><option value="1">Por revisar</option></select>
+                        <select :value="filter.revision || filter.estado" @change="filter.revision = $event.target.value === '1' ? '1' : ''; filter.estado = $event.target.value === '1' ? '' : $event.target.value">
+                            <option value="">Todos</option><option value="1">Por revisar</option><option value="asignados">Con jurado</option><option value="publicados">Resultados publicados</option>
+                        </select>
                     </label>
                     <button class="secondary" :disabled="filter.processing">Filtrar</button>
+                    <button type="button" class="secondary" :disabled="filter.processing" @click="applyFilters({})">Limpiar filtros</button>
                 </form>
             </section>
 
@@ -156,6 +189,7 @@ function publish(id) {
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <button type="button" class="secondary" :disabled="!proyectos.data.some(selectable)" @click="selectPage">Seleccionar listos de esta página</button>
+                    <button type="button" class="secondary" :disabled="!selection.project_ids.length" @click="selection.project_ids = []">Deseleccionar todos</button>
                     <button class="primary" :disabled="selection.processing || !selection.project_ids.length || !selection.judge_ids.length">Asignar {{ selection.project_ids.length }} proyecto(s)</button>
                 </div>
             </form>
@@ -166,6 +200,7 @@ function publish(id) {
                     <div class="flex items-start justify-between gap-3">
                         <div>
                             <h3 class="font-semibold">{{ project.titulo }}</h3>
+                            <p class="text-sm font-medium" :class="asignaciones[project.id]?.length ? 'text-teal-800' : 'text-slate-600'">{{ asignaciones[project.id]?.length ? 'Con jurado · ' + asignaciones[project.id].map(review => review.name).join(', ') : 'Pendiente de asignación' }}</p>
                             <p class="quiet">Clase: {{ project.clase }} · <span class="capitalize">{{ project.modalidad }}</span></p>
                             <p class="quiet">{{ titleFor(project.categoria_id) }}<span v-if="project.docente"> · {{ project.docente }}</span></p>
 

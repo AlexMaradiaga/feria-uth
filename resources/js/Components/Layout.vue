@@ -1,7 +1,20 @@
 <script setup>
-import { Link, usePage } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
+
+import { onMounted, onUnmounted, ref } from 'vue';
 
 const page = usePage();
+const processing = ref(false);
+let removeStart;
+let removeFinish;
+onMounted(() => {
+    removeStart = router.on('start', () => { processing.value = true; });
+    removeFinish = router.on('finish', () => { processing.value = false; });
+});
+onUnmounted(() => {
+    removeStart?.();
+    removeFinish?.();
+});
 const universityLogo = '/uth-icons/uth-180.png';
 </script>
 
@@ -23,6 +36,7 @@ const universityLogo = '/uth-icons/uth-180.png';
         </div>
     </header>
     <main class="mx-auto grid w-full min-w-0 max-w-7xl gap-6 px-4 py-7 sm:px-8">
+        <p v-if="processing" role="status" class="fixed bottom-4 left-4 z-50 rounded-md bg-teal-900 px-4 py-2 text-white shadow">Procesando…</p>
         <p v-if="page.props.status" role="status" class="rounded-md border border-teal-300 bg-teal-50 p-3 text-sm">{{ page.props.status }}</p>
         <ul v-if="Object.keys(page.props.errors ?? {}).length" role="alert" class="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900">
             <li v-for="(error, field) in page.props.errors" :key="field">{{ error }}</li>

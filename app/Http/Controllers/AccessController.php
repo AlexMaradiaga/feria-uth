@@ -47,9 +47,19 @@ final class AccessController extends Controller
     public function requestReset(Request $request)
     {
         $data = $request->validate(['email' => 'required|email|max:254']);
-        Password::sendResetLink(['email' => Str::lower($data['email']), 'habilitado' => true]);
+        if (app()->isProduction() && in_array(config('mail.default'), ['log', 'array'], true)) {
+            return redirect()->route('password.request')->withErrors([
+                'email' => 'La recuperación por correo no está disponible. Contacta al administrador de la feria.',
+            ]);
+        }
 
-        return back()->with('status', 'Si la cuenta está activa, recibirás un enlace de recuperación.');
+        try {
+            Password::sendResetLink(['email' => Str::lower($data['email']), 'habilitado' => true]);
+        } catch (\Symfony\Component\Mailer\Exception\TransportExceptionInterface) {
+            // Keep the same public response for registered and unknown addresses.
+        }
+
+        return redirect()->route('password.request')->with('status', 'Si la cuenta está activa, recibirás un enlace. Si no llega, contacta al administrador de la feria.');
     }
 
     public function resetPage(string $token, Request $request)
