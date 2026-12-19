@@ -62,6 +62,7 @@ final class FairController extends Controller
         $filters = $request->validate([
             'category' => 'nullable|integer',
             'clase' => 'nullable|string|max:200',
+            'carrera' => 'nullable|string|max:200',
             'modalidad' => 'nullable|in:virtual,presencial',
             'revision' => 'nullable|in:1',
             'estado' => 'nullable|in:asignados,publicados',
@@ -79,14 +80,14 @@ final class FairController extends Controller
         if (($filters['estado'] ?? null) === 'publicados') {
             $proyectos->whereNotNull('publicado_en');
         }
-        foreach (['category' => 'categoria_id', 'clase' => 'clase', 'modalidad' => 'modalidad'] as $filter => $column) {
+        foreach (['category' => 'categoria_id', 'clase' => 'clase', 'carrera' => 'carrera', 'modalidad' => 'modalidad'] as $filter => $column) {
             if (isset($filters[$filter])) {
                 $proyectos->where($column, $filters[$filter]);
             }
         }
 
         $page = $proyectos->orderBy('titulo')->orderBy('id')->paginate(12, [
-            'id', 'titulo', 'clase', 'docente', 'modalidad', 'categoria_id', 'categoria_manual', 'observacion_revision', 'nota_publicada',
+            'id', 'titulo', 'clase', 'carrera', 'docente', 'modalidad', 'categoria_id', 'categoria_manual', 'observacion_revision', 'nota_publicada',
         ])->withQueryString();
         $asignaciones = DB::table('asignaciones')->join('users', 'users.id', '=', 'asignaciones.juez_id')
             ->whereIn('proyecto_id', $page->getCollection()->pluck('id'))->get(['asignaciones.id', 'proyecto_id', 'name', 'enviado_en', 'nota_total', 'motivo_nota_baja'])->groupBy('proyecto_id');
@@ -106,6 +107,7 @@ final class FairController extends Controller
             'proyectos' => $page,
             'asignaciones' => $asignaciones,
             'deliveries' => $deliveries,
+            'careers' => (clone $activos)->whereNotNull('carrera')->distinct()->orderBy('carrera')->pluck('carrera'),
             'classes' => DB::table('proyectos')->where('feria_id', $fair)->distinct()->orderBy('clase')->pluck('clase'),
             'categorias' => DB::table('categorias')->where('feria_id', $fair)->orderBy('nombre')->get(['id', 'nombre']),
             'judges' => User::where('rol', 'judge')->where('habilitado', true)->orderBy('name')->get(['id', 'name']),
@@ -211,7 +213,7 @@ final class FairController extends Controller
             $registrationRows = $registrations->fetch($edition);
             $message = DB::transaction(function () use ($request, $fair, $edition, $catalog, $registrations, $catalogRows, $registrationRows) {
                 $count = $catalog->import($fair, $catalogRows['categorias']);
-                $summary = $registrations->sync($edition, $registrationRows, $catalog->modalities($catalogRows));
+                $summary = $registrations->sync($edition, $registrationRows, $catalog->modalities($catalogRows), $catalog->careers($catalogRows));
                 $this->audit($request, 'sync.sources', $fair);
 
                 return "$count relaciones del catálogo. ".collect($summary)->map(fn ($count, $label) => "$count $label")->implode(', ').'.';

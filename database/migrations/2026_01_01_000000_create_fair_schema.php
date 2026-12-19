@@ -14,7 +14,8 @@ return new class extends Migration
             $table->boolean('habilitado')->default(true);
         });
 
-        foreach (explode(';', file_get_contents(database_path('feria.sql'))) as $statement) {
+        $schema = DB::connection()->getDriverName() === 'mysql' ? 'feria-mysql.sql' : 'feria.sql';
+        foreach (explode(';', file_get_contents(database_path($schema))) as $statement) {
             if (trim($statement) !== '') {
                 DB::unprepared($statement);
             }

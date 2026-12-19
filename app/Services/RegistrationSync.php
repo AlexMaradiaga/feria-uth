@@ -110,13 +110,14 @@ final class RegistrationSync
         }
     }
 
-    public function sync(object $fair, array $rows, array $catalogModalities = []): array
+    public function sync(object $fair, array $rows, array $catalogModalities = [], array $catalogCareers = []): array
     {
         $headers = array_map(fn ($value) => self::header((string) $value), array_shift($rows) ?? []);
         $aliases = [
             'timestamp' => ['marca temporal'],
             'titulo' => ['titulo del proyecto', 'nombre del proyecto'],
             'clase' => ['asignatura', 'clase'],
+            'carrera' => ['carrera', 'carrera universitaria', 'programa academico'],
             'docente' => ['catedratico', 'docente'],
             'modalidad' => ['modalidad de participacion', 'modalidad'],
             'descripcion' => ['descripcion del proyecto', 'descripcion'],
@@ -133,7 +134,7 @@ final class RegistrationSync
                     break;
                 }
             }
-            if (! isset($columns[$field]) && $field !== 'enlace_presentacion') {
+            if (! isset($columns[$field]) && ! in_array($field, ['enlace_presentacion', 'carrera'], true)) {
                 throw new RuntimeException("Falta el encabezado esperado «{$names[0]}» en la hoja.");
             }
         }
@@ -143,7 +144,7 @@ final class RegistrationSync
             throw new RuntimeException('Configura FERIA_FINGERPRINT_KEY.');
         }
 
-        return FairTransaction::run(function () use ($fair, $rows, $columns, $secret, $catalogModalities) {
+        return FairTransaction::run(function () use ($fair, $rows, $columns, $secret, $catalogModalities, $catalogCareers) {
             $summary = ['proyectos' => 0, 'duplicados' => 0, 'filas incompletas' => 0, 'requieren revisión' => 0];
             $rules = DB::table('reglas_catalogo')->join('categorias', 'categorias.id', '=', 'reglas_catalogo.categoria_id')
                 ->where('categorias.feria_id', $fair->id)->where('clave_titulo', '!=', '')
@@ -156,6 +157,7 @@ final class RegistrationSync
             $byOrigin = $existingProjects->keyBy('clave_origen');
             $seen = [];
             $writes = [];
+            $careers = [];
 
             foreach ($rows as $row) {
                 if (count(array_filter($row, fn ($value) => trim((string) $value) !== '')) === 0) {
@@ -195,6 +197,16 @@ final class RegistrationSync
                 }
                 $existing = $byOrigin->get($sourceKey);
                 $seen[$huella_inscripcion] = $seen[$sourceKey] = true;
+
+                $careerKey = json_encode(array_map(self::catalogKey(...), [$project['titulo'], $project['clase']]), JSON_THROW_ON_ERROR);
+                $career = Str::squish(($project['carrera'] ?? '') ?: ($catalogCareers[$careerKey] ?? ''));
+                unset($project['carrera']);
+                if (Str::length($career) > 200) {
+                    throw new RuntimeException('Hay una carrera que supera los 200 caracteres.');
+                }
+                if ($career !== '') {
+                    $careers[$sourceKey] = $career;
+                }
 
                 $notes = [];
                 $url = $project['enlace_presentacion'] ?? '';
@@ -242,6 +254,12 @@ final class RegistrationSync
             foreach (array_chunk($writes, 40) as $batch) {
                 $columnsToUpdate = array_values(array_diff(array_keys($batch[0]), ['feria_id', 'clave_origen']));
                 DB::table('proyectos')->upsert($batch, ['feria_id', 'clave_origen'], $columnsToUpdate);
+            }
+
+            foreach ($careers as $sourceKey => $career) {
+                DB::table('proyectos')->where('feria_id', $fair->id)->where('clave_origen', $sourceKey)
+                    ->where(fn ($query) => $query->whereNull('carrera')->orWhere('carrera', '<>', $career))
+                    ->update(['carrera' => $career]);
             }
 
             return $summary;

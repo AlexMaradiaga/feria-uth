@@ -6,7 +6,7 @@ import FairSourcesForm from '../Components/FairSourcesForm.vue';
 import CategoryPodium from '../Components/CategoryPodium.vue';
 
 const props = defineProps({
-    fair: Object, proyectos: Object, categorias: Array, judges: Array, classes: Array,
+    fair: Object, proyectos: Object, categorias: Array, judges: Array, classes: Array, careers: Array,
     asignaciones: Object, deliveries: Object, filters: Object, smsEnabled: Boolean, fuentes: Object, resumen: Object,
     historialFuentes: Array,
     podios: Array, juradosPorCategoria: [Object, Array],
@@ -14,11 +14,12 @@ const props = defineProps({
 const base = '/admin/ferias/' + props.fair.id;
 const rubrica = useForm({ criteria: [...props.fair.rubrica] });
 const selection = useForm({ project_ids: [], judge_ids: [] });
-const filter = useForm({ category: props.filters.category ?? '', clase: props.filters.clase ?? '', modalidad: props.filters.modalidad ?? '', revision: props.filters.revision ?? '', estado: props.filters.estado ?? '' });
+const filter = useForm({ category: props.filters.category ?? '', clase: props.filters.clase ?? '', carrera: props.filters.carrera ?? '', modalidad: props.filters.modalidad ?? '', revision: props.filters.revision ?? '', estado: props.filters.estado ?? '' });
 const metrics = { inscritos: {}, revision: { revision: '1' }, asignados: { estado: 'asignados' }, publicados: { estado: 'publicados' } };
 function applyFilters(values) {
     filter.category = '';
     filter.clase = '';
+    filter.carrera = '';
     filter.modalidad = '';
     filter.revision = '';
     filter.estado = values.estado ?? '';
@@ -160,6 +161,12 @@ function publish(id) {
                             <option v-for="item in categorias" :key="item.id" :value="item.id">{{ item.nombre }}</option>
                         </select>
                     </label>
+                    <label v-if="careers?.length">Carrera
+                        <select v-model="filter.carrera">
+                            <option value="">Todas</option>
+                            <option v-for="item in careers" :key="item">{{ item }}</option>
+                        </select>
+                    </label>
                     <label>Clase
                         <select v-model="filter.clase">
                             <option value="">Todas</option>
@@ -201,7 +208,7 @@ function publish(id) {
                         <div>
                             <h3 class="font-semibold">{{ project.titulo }}</h3>
                             <p class="text-sm font-medium" :class="asignaciones[project.id]?.length ? 'text-teal-800' : 'text-slate-600'">{{ asignaciones[project.id]?.length ? 'Con jurado · ' + asignaciones[project.id].map(review => review.name).join(', ') : 'Pendiente de asignación' }}</p>
-                            <p class="quiet">Clase: {{ project.clase }} · <span class="capitalize">{{ project.modalidad }}</span></p>
+                            <p class="quiet">Clase: {{ project.clase }}<template v-if="project.carrera"> · {{ project.carrera }}</template> · <span class="capitalize">{{ project.modalidad }}</span></p>
                             <p class="quiet">{{ titleFor(project.categoria_id) }}<span v-if="project.docente"> · {{ project.docente }}</span></p>
 
                         </div>

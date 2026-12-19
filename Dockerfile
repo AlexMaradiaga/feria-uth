@@ -6,6 +6,7 @@ COPY vite.config.js ./
 COPY resources/ resources/
 COPY app/ app/
 COPY public/ public/
+ARG FERIA_OBFUSCATE_FRONTEND=0
 RUN npm run build
 
 FROM php:8.4-apache-trixie
@@ -15,7 +16,7 @@ WORKDIR /var/www/html
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl unzip libonig-dev libsqlite3-dev libzip-dev; \
-    for module in mbstring pdo_sqlite sqlite3 zip; do \
+    for module in mbstring pdo_mysql pdo_sqlite sqlite3 zip; do \
         php -r 'exit(extension_loaded($argv[1]) ? 0 : 1);' "$module" || docker-php-ext-install -j"$(nproc)" "$module"; \
     done; \
     release=turso-php-extension-v1.7.1; \
@@ -43,6 +44,9 @@ COPY routes/ routes/
 COPY scripts/render-start.sh scripts/render-check.php scripts/fix-libsql-decoder.php scripts/
 COPY --from=frontend /app/public/build /var/www/html/public/build
 RUN set -eux; \
+    chmod a+rx /var/www/html; \
+    chmod -R a+rX app bootstrap config database public resources routes scripts; \
+    chmod a+r artisan composer.json composer.lock; \
     mkdir -p bootstrap/cache storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs; \
     COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --no-interaction --no-progress --optimize-autoloader; \
     chown -R www-data:www-data bootstrap/cache storage; \

@@ -15,15 +15,24 @@ fi
 
 : "${APP_KEY:?Configura APP_KEY en Render.}"
 : "${FERIA_FINGERPRINT_KEY:?Configura FERIA_FINGERPRINT_KEY en Render.}"
-: "${DB_AUTH_TOKEN:?Configura el token de Turso en Render.}"
-case "${DB_SYNC_URL:-}" in
-    libsql://?*) ;;
-    *) echo 'Configura DB_SYNC_URL con la URL libsql:// de Turso.' >&2; exit 1 ;;
+case "${DB_CONNECTION:-}" in
+    libsql)
+        : "${DB_AUTH_TOKEN:?Configura el token de Turso.}"
+        case "${DB_SYNC_URL:-}" in
+            libsql://?*) ;;
+            *) echo 'Configura DB_SYNC_URL con la URL libsql:// de Turso.' >&2; exit 1 ;;
+        esac
+        if [ -n "${DB_DATABASE:-}" ]; then
+            echo 'Omite DB_DATABASE para conectar directamente a Turso.' >&2
+            exit 1
+        fi ;;
+    mysql)
+        : "${DB_HOST:?Configura el host MySQL.}"
+        : "${DB_DATABASE:?Configura la base MySQL.}"
+        : "${DB_USERNAME:?Configura la cuenta MySQL.}"
+        : "${DB_PASSWORD:?Configura la contraseña de la cuenta MySQL.}" ;;
+    *) echo 'DB_CONNECTION debe ser libsql o mysql.' >&2; exit 1 ;;
 esac
-if [ "${DB_CONNECTION:-}" != libsql ] || [ -n "${DB_DATABASE:-}" ]; then
-    echo 'Usa DB_CONNECTION=libsql y omite DB_DATABASE para conectar directamente a Turso.' >&2
-    exit 1
-fi
 
 php scripts/render-check.php
 

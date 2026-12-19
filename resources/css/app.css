@@ -21,4 +21,3 @@
     .quiet { @apply text-sm text-slate-600; }
     .text-link { @apply font-semibold text-teal-900 underline underline-offset-4; }
 }
-

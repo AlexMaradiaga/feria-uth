@@ -78,7 +78,7 @@ final class SharePointCatalog
             $reader = new Reader();
             $reader->open($path);
             try {
-                $rows = ['categorias' => [], 'proyectos' => [], 'clases' => []];
+                $rows = ['categorias' => [], 'proyectos' => [], 'clases' => [], 'carreras' => []];
                 foreach ($reader->getSheetIterator() as $sheet) {
                     $name = RegistrationSync::catalogKey($sheet->getName());
                     if (array_key_exists($name, $rows)) {
@@ -145,7 +145,12 @@ final class SharePointCatalog
             }
             if ($category !== '' && $class !== '' && $titulo !== '') {
                 $modalidad = RegistrationSync::modalidad((string) ($row[$modalityColumn ?? -1] ?? ''));
-                $rules[] = [$category, RegistrationSync::catalogKey($class), RegistrationSync::catalogKey($titulo), $modalidad];
+                $classKey = RegistrationSync::catalogKey($class);
+                $titleKey = RegistrationSync::catalogKey($titulo);
+                if (mb_strlen($classKey) > 375 || mb_strlen($titleKey) > 375 || mb_strlen($category) > 255) {
+                    throw new RuntimeException('Hay un título, una clase o una categoría que supera la longitud admitida.');
+                }
+                $rules[] = [$category, $classKey, $titleKey, $modalidad];
             }
         }
         if ($rules === []) {
@@ -209,6 +214,33 @@ final class SharePointCatalog
         return $matches;
     }
 
+    public function careers(array $workbook): array
+    {
+        $matches = [];
+        foreach (['carreras', 'categorias', 'proyectos', 'clases'] as $sheet) {
+            $columns = [];
+            foreach ($workbook[$sheet] ?? [] as $row) {
+                $headers = $this->columns($row);
+                if (isset($headers['title'], $headers['class'], $headers['career'])) {
+                    $columns = $headers;
+
+                    continue;
+                }
+                if ($columns === []) {
+                    continue;
+                }
+                $title = RegistrationSync::catalogKey((string) ($row[$columns['title']] ?? ''));
+                $class = RegistrationSync::catalogKey((string) ($row[$columns['class']] ?? ''));
+                $career = trim((string) ($row[$columns['career']] ?? ''));
+                if ($title !== '' && $class !== '' && $career !== '') {
+                    $matches[json_encode([$title, $class], JSON_THROW_ON_ERROR)][RegistrationSync::catalogKey($career)] = $career;
+                }
+            }
+        }
+
+        return array_map(fn ($names) => count($names) === 1 ? reset($names) : null, $matches);
+    }
+
     private function columns(array $row): array
     {
         $columns = [];
@@ -219,6 +251,7 @@ final class SharePointCatalog
             $key = match (RegistrationSync::catalogKey($value)) {
                 'nombre del proyecto', 'titulo del proyecto', 'proyecto' => 'title',
                 'clase', 'asignatura' => 'class',
+                'carrera', 'carrera universitaria', 'programa academico' => 'career',
                 'categoria', 'categorias', 'categoria de proyecto' => 'category',
                 'nombre del coordinador', 'coordinador' => 'coordinator',
                 'modalidad de participacion', 'modalidad' => 'modality',

@@ -190,6 +190,32 @@ final class FairWorkflowTest extends TestCase
         $this->assertSame('maria@example.test', Crypt::decryptString($project->correo));
     }
 
+    public function test_academic_programs_are_imported_without_changing_registration_identity(): void
+    {
+        $fair = $this->fair();
+        $sync = app(RegistrationSync::class);
+        $rows = $this->rows();
+        $sync->sync($fair, $rows);
+        $ids = DB::table('proyectos')->orderBy('id')->pluck('id')->all();
+
+        $rows[0][] = 'Carrera';
+        $rows[1][] = 'Ingeniería en Computación';
+        $catalog = app(SharePointCatalog::class)->careers(['carreras' => [
+            ['Proyecto', 'Clase', 'Carrera'],
+            ['Estación solar', 'Matemáticas', 'Ingeniería en Electrónica'],
+        ]]);
+        $sync->sync($fair, $rows, catalogCareers: $catalog);
+
+        $this->assertSame($ids, DB::table('proyectos')->orderBy('id')->pluck('id')->all());
+        $this->assertDatabaseHas('proyectos', [
+            'clase' => 'Física', 'modalidad' => 'presencial', 'carrera' => 'Ingeniería en Computación',
+        ]);
+        $this->assertDatabaseHas('proyectos', [
+            'clase' => 'Matemáticas', 'carrera' => 'Ingeniería en Electrónica',
+        ]);
+        $this->assertDatabaseHas('proyectos', ['modalidad' => 'virtual', 'carrera' => null]);
+    }
+
     public function test_category_is_read_from_the_catalog_and_conflicts_are_fixed_at_source(): void
     {
         $fair = $this->fair();

@@ -3,8 +3,11 @@
 use App\Http\Controllers\AccessController;
 use App\Http\Controllers\FairController;
 use App\Http\Controllers\JudgeController;
+use App\Http\Middleware\EncryptPrivateResponse;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
+
+Route::post('/_feria/initial-page-key', [EncryptPrivateResponse::class, 'initialPageKey']);
 
 Route::get('/', fn () => redirect()->route('dashboard'));
 Route::middleware('guest')->group(function () {

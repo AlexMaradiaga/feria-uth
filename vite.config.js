@@ -5,12 +5,15 @@ import vue from '@vitejs/plugin-vue';
 import JavaScriptObfuscator from 'javascript-obfuscator';
 
 const obfuscatePages = {
-    name: 'obfuscate-fair-pages',
+    name: 'obfuscate-fair-frontend',
     apply: 'build',
     enforce: 'post',
     renderChunk(code, chunk) {
+        const fullFrontend = process.env.FERIA_OBFUSCATE_FRONTEND === '1';
         const entry = chunk.facadeModuleId?.replaceAll('\\', '/');
-        if (!entry?.includes('/resources/js/Pages/')) return null;
+        if (!fullFrontend && !entry?.includes('/resources/js/Pages/')) return null;
+        const hasApplicationCode = Object.keys(chunk.modules).some(id => id.replaceAll('\\', '/').includes('/resources/js/'));
+        if (!hasApplicationCode) return null;
 
         return {
             code: JavaScriptObfuscator.obfuscate(code, {
@@ -18,7 +21,8 @@ const obfuscatePages = {
                 target: 'browser-no-eval',
                 identifierNamesGenerator: 'hexadecimal',
                 ignoreImports: true,
-                stringArrayThreshold: 0.35,
+                stringArrayEncoding: fullFrontend ? ['base64'] : [],
+                stringArrayThreshold: fullFrontend ? 1 : 0.35,
                 stringArrayCallsTransform: false,
                 seed: 2026,
             }).getObfuscatedCode(),
